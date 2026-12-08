@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { viewportRuntime } from '../viewport.js'
 import { mm } from '../format.js'
+import { mountSpaceMouse } from '../spacemouse.js'
 
 const VIEWS = {
   iso: { dir: [1, -1.25, 0.95], up: [0, 0, 1] },
@@ -61,10 +62,15 @@ function mount({ THREE, OrbitControls }, el, { setNote, setMeasure, onCamera }) 
   const {
     BufferAttribute, BufferGeometry, DirectionalLight, EdgesGeometry, GridHelper, Group, HemisphereLight,
     LineBasicMaterial, LineSegments, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
-    PerspectiveCamera, Raycaster, Scene, Sphere, SphereGeometry, Vector2, Vector3, WebGLRenderer,
+    OrthographicCamera, Raycaster, Scene, Sphere, SphereGeometry, Vector2, Vector3, WebGLRenderer,
   } = THREE
   const scene = new Scene()
-  const camera = new PerspectiveCamera(35, 1, 0.1, 20000)
+  // RC004 experiment: orthographic projection with the same initial vertical framing.
+  const halfHeight = 100
+  const perspectiveTangent = Math.tan(35 * Math.PI / 360)
+  const camera = new OrthographicCamera(-halfHeight, halfHeight, halfHeight, -halfHeight, 0.1, 20000)
+  let aspect = 1
+  const zoomForDistance = (distance) => Math.max(0.00001, Math.min(10000, halfHeight / (distance * perspectiveTangent)))
   camera.up.set(0, 0, 1)
   camera.position.set(120, -150, 110)
   let renderer = null
@@ -84,6 +90,8 @@ function mount({ THREE, OrbitControls }, el, { setNote, setMeasure, onCamera }) 
   controls.dampingFactor = 0.12
   controls.screenSpacePanning = true
   controls.zoomToCursor = true
+  controls.minZoom = 0.00001
+  controls.maxZoom = 10000
 
   const hemi = new HemisphereLight(0xffffff, 0x445066, 1.5)
   const key = new DirectionalLight(0xffffff, 1.6)
@@ -108,9 +116,13 @@ function mount({ THREE, OrbitControls }, el, { setNote, setMeasure, onCamera }) 
   const state = { theme: readTheme(THREE.Color), geometry: null, surface: null, lines: null, radius: 60, framed: 60,
     frame: 0, wireframe: false, edges: true, grid: true, measure: false, points: [] }
 
+  // Keep the direct camera pose across idle renders, until ordinary mouse input.
+  let spaceMousePose = false
+  const resumeOrbit = () => { spaceMousePose = false }
+  controls.addEventListener('start', resumeOrbit)
   const render = () => {
     state.frame = 0
-    const moving = controls.update()
+    const moving = spaceMousePose ? false : controls.update()
     if (renderer) renderer.render(scene, camera)
     else drawSoftware(THREE, ctx, canvas.width, canvas.height, camera, state.geometry, state.theme.model, state.wireframe)
     if (moving) request()
@@ -120,7 +132,9 @@ function mount({ THREE, OrbitControls }, el, { setNote, setMeasure, onCamera }) 
 
   const resize = () => {
     const w = Math.max(1, el.clientWidth), h = Math.max(1, el.clientHeight)
-    camera.aspect = w / h
+    aspect = w / h
+    camera.left = -halfHeight * aspect
+    camera.right = halfHeight * aspect
     camera.updateProjectionMatrix()
     if (renderer) renderer.setSize(w, h, false)
     else { canvas.width = w; canvas.height = h }
@@ -139,7 +153,7 @@ function mount({ THREE, OrbitControls }, el, { setNote, setMeasure, onCamera }) 
   }
 
   const reportCamera = () => onCamera?.({ position: camera.position.toArray(), target: controls.target.toArray(),
-    up: camera.up.toArray() })
+    up: camera.up.toArray(), zoom: camera.zoom })
 
   const setCamera = (saved) => {
     if (![saved?.position, saved?.target, saved?.up].every((v) => Array.isArray(v) && v.length === 3
@@ -147,6 +161,9 @@ function mount({ THREE, OrbitControls }, el, { setNote, setMeasure, onCamera }) 
     const position = new Vector3(...saved.position), target = new Vector3(...saved.target)
     const distance = position.distanceTo(target)
     if (distance <= 0) return
+    camera.zoom = Number.isFinite(saved.zoom) && saved.zoom > 0
+      ? Math.max(controls.minZoom, Math.min(controls.maxZoom, saved.zoom)) : zoomForDistance(distance)
+    resumeOrbit()
     camera.up.set(...saved.up)
     camera.position.copy(position)
     controls.target.copy(target)
@@ -200,17 +217,18 @@ function mount({ THREE, OrbitControls }, el, { setNote, setMeasure, onCamera }) 
   const setView = (name, radius = state.radius) => {
     const view = VIEWS[name] || VIEWS.iso
     const dir = name ? new Vector3(...view.dir).normalize() : camera.position.clone().sub(controls.target).normalize()
-    const fovV = camera.fov * Math.PI / 180
-    const fovH = 2 * Math.atan(Math.tan(fovV / 2) * camera.aspect)
+    const fovV = 35 * Math.PI / 180
+    const fovH = 2 * Math.atan(Math.tan(fovV / 2) * aspect)
     const distance = radius / Math.sin(Math.min(fovV, fovH) / 2) * 1.04
     const target = new Vector3(0, 0, state.center ?? 0)
-    if (name) camera.up.set(...view.up)
+    camera.zoom = zoomForDistance(distance)
+    if (name) { resumeOrbit(); camera.up.set(...view.up) }
     camera.position.copy(target).addScaledVector(dir, distance)
     controls.target.copy(target)
     camera.near = Math.max(0.05, distance / 1000)
     camera.far = distance * 50
     camera.updateProjectionMatrix()
-    controls.update()
+    if (!spaceMousePose) controls.update()
     request()
     reportCamera()
   }
@@ -300,6 +318,8 @@ function mount({ THREE, OrbitControls }, el, { setNote, setMeasure, onCamera }) 
   buildPlate()
   setView('iso')
   controls.addEventListener('end', reportCamera)
+  const disposeSpaceMouse = mountSpaceMouse({ el, canvas, camera, controls, Vector3,
+    request: () => { spaceMousePose = true; request() }, reportCamera })
 
   return {
     api: {
@@ -318,12 +338,14 @@ function mount({ THREE, OrbitControls }, el, { setNote, setMeasure, onCamera }) 
       },
     },
     dispose() {
+      disposeSpaceMouse()
       observer.disconnect()
       themeObserver.disconnect()
       canvas.removeEventListener('webglcontextlost', lost)
       canvas.removeEventListener('pointerdown', onPointerDown)
       canvas.removeEventListener('pointerup', onPointerUp)
       controls.removeEventListener('end', reportCamera)
+      controls.removeEventListener('start', resumeOrbit)
       cancelAnimationFrame(state.frame)
       controls.dispose()
       state.geometry?.dispose()
