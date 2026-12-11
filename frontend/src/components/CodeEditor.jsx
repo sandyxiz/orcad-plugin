@@ -3,6 +3,7 @@ import { EditorState } from '@codemirror/state'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { bracketMatching, indentUnit } from '@codemirror/language'
 import { EditorView, drawSelection, highlightActiveLine, keymap } from '@codemirror/view'
+import { widenNativeSelectAll } from '../editorSelection.js'
 import { openScadHighlighting, openScadLanguage } from '../openscadLanguage.js'
 
 const editorTheme = EditorView.theme({
@@ -13,6 +14,19 @@ const editorTheme = EditorView.theme({
   '.cm-cursor': { borderLeftColor: '#22d3ee' },
   '.cm-activeLine': { backgroundColor: 'rgba(148, 163, 184, .07)' },
 }, { dark: true })
+
+const nativeSelectAll = EditorView.updateListener.of((update) => {
+  if (update.docChanged || !update.selectionSet) return
+  if (update.transactions.some((tr) => tr.isUserEvent('select.pointer'))) return
+  const { selection, doc } = update.state
+  if (!widenNativeSelectAll(selection, update.view.viewport, doc.length)) return
+  queueMicrotask(() => {
+    const view = update.view
+    if (view.state.selection.eq(selection)) {
+      view.dispatch({ selection: { anchor: 0, head: view.state.doc.length }, userEvent: 'select' })
+    }
+  })
+})
 
 export function CodeEditor({ value, onChange, onRun, errorLine }) {
   const host = useRef(null)
@@ -52,6 +66,7 @@ export function CodeEditor({ value, onChange, onRun, errorLine }) {
           EditorView.updateListener.of((update) => {
             if (update.docChanged) callbacks.current.onChange(update.state.doc.toString())
           }),
+          nativeSelectAll,
           editorTheme,
         ],
       }),
