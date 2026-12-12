@@ -1,7 +1,8 @@
 // Optional SpaceMouse navigation, ported from the hardware-tested 0.9.29 patch.
 import { bridge } from './bridge.js'
 
-export function mountSpaceMouse({ el, canvas, camera, controls, Vector3, request, reportCamera }) {
+export function mountSpaceMouse({ el, canvas, camera, controls, Vector3, request, reportCamera,
+  getNavigation = () => ({ camera, controls }), onEnabledChange = () => {} }) {
   if (!bridge.available) return () => {}
   const smButton=document.createElement("button");
   smButton.type="button"; smButton.textContent="SpaceMouse: OFF";
@@ -32,6 +33,7 @@ export function mountSpaceMouse({ el, canvas, camera, controls, Vector3, request
   const smReset=document.createElement("button");smReset.type="button";smReset.textContent="Reset";smReset.style.cssText="margin-top:8px;padding:5px 10px;cursor:pointer";smPanel.appendChild(smReset);const smStatus=document.createElement("div");smStatus.style.cssText="margin-top:8px;color:#aabed0;font-size:11px";smPanel.appendChild(smStatus);smReset.onclick=()=>{smConfig={reverse:[...smDefaults.reverse],speed:1};smChecks.forEach((cb,index)=>cb.checked=smDefaults.reverse[index]);smSpeed.value="1";smSpeedText();smSave()};smGear.onclick=()=>{smPanel.style.display=smPanel.style.display==="none"?"block":"none"};
 
   let smEnabled=false,smHover=false,smPending=false,smSent=0,smLast=0,smMotion=0;
+  const setEnabled = enabled => { if (smEnabled !== enabled) { smEnabled = enabled; onEnabledChange(enabled) } };
   const smStop=()=>{smPending=false;smLast=0;smMotion=0;bridge.send({type:"spacemouse_stop"})};
   const smEnter=()=>{smHover=true};
   const smLeave=()=>{smHover=false;if(smEnabled)smStop()};
@@ -39,7 +41,7 @@ export function mountSpaceMouse({ el, canvas, camera, controls, Vector3, request
   const smVisibility=()=>{if(document.hidden)smBlur()};
   el.addEventListener("pointerenter",smEnter);el.addEventListener("pointerleave",smLeave);
   window.addEventListener("blur",smBlur);document.addEventListener("visibilitychange",smVisibility);
-  smButton.onclick=()=>{smEnabled=!smEnabled;smButton.title=smEnabled?"Disable SpaceMouse":"Enable SpaceMouse; keep the pointer inside the viewport";smButton.textContent=smEnabled?"SpaceMouse: ON — move the device":"SpaceMouse: OFF";if(!smEnabled)smStop();else {smHover=true;smLast=0}};
+  smButton.onclick=()=>{setEnabled(!smEnabled);smButton.title=smEnabled?"Disable SpaceMouse":"Enable SpaceMouse; keep the pointer inside the viewport";smButton.textContent=smEnabled?"SpaceMouse: ON — move the device":"SpaceMouse: OFF";if(!smEnabled)smStop();else {smHover=true;smLast=0}};
   const smWheel=ev=>{if(smEnabled&&performance.now()-smMotion<160){ev.preventDefault();ev.stopImmediatePropagation()}};
   canvas.addEventListener("wheel",smWheel,{capture:true,passive:false});
   const smUnsub=bridge.subscribe(msg=>{
@@ -47,7 +49,7 @@ export function mountSpaceMouse({ el, canvas, camera, controls, Vector3, request
    smPending=false;
    if(!smEnabled||!smHover||document.hidden||!document.hasFocus())return;
    if(!msg.ok){
-    smEnabled=false;
+    setEnabled(false);
     const detail=String(msg.error??"Unknown error");
     const missingHid=/^ModuleNotFoundError: No module named ['"]hid['"]$/.test(detail);
     smButton.textContent=missingHid?"SpaceMouse: OFF (hidapi missing)":"SpaceMouse: OFF (error)";
@@ -60,6 +62,7 @@ export function mountSpaceMouse({ el, canvas, camera, controls, Vector3, request
    smButton.textContent="SpaceMouse: ON";
    if(!(tx||ty||tz||rx||ry||rz))return;
    smMotion=now;
+   const { camera, controls } = getNavigation();
    const offset=camera.position.clone().sub(controls.target),dist=Math.max(.1,offset.length());
    const right=new Vector3(1,0,0).applyQuaternion(camera.quaternion).normalize();
    const up=new Vector3(0,1,0).applyQuaternion(camera.quaternion).normalize();
@@ -94,7 +97,7 @@ export function mountSpaceMouse({ el, canvas, camera, controls, Vector3, request
   const smTimer=setInterval(()=>{
    if(!smEnabled||!smHover||document.hidden||!document.hasFocus())return;
    if(smPending&&performance.now()-smSent<1000)return;
-   smPending=true;smSent=performance.now();if(!bridge.send({type:"spacemouse_poll"})){smPending=false;smEnabled=false;smButton.textContent="SpaceMouse: OFF (bridge error)";smButton.title="Host bridge unavailable. Click to retry."}
+   smPending=true;smSent=performance.now();if(!bridge.send({type:"spacemouse_poll"})){smPending=false;setEnabled(false);smButton.textContent="SpaceMouse: OFF (bridge error)";smButton.title="Host bridge unavailable. Click to retry."}
   },30);
   const smDispose=()=>{clearInterval(smTimer);smUnsub();smStop();el.removeEventListener("pointerenter",smEnter);el.removeEventListener("pointerleave",smLeave);window.removeEventListener("blur",smBlur);document.removeEventListener("visibilitychange",smVisibility);canvas.removeEventListener("wheel",smWheel,true);smButton.remove();smGear.remove();smPanel.remove()};
   return smDispose

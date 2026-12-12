@@ -5,7 +5,8 @@ import { mountSpaceMouse } from './spacemouse.js'
 
 function setup(t, available = true, initial = []) {
   const saved = new Map(initial)
-  const messages = []
+  const messages = [], enabledChanges = []
+  let sendOK = true
   let listener, tick
   function element() {
     return { style: {}, children: [], events: new Map(),
@@ -29,13 +30,13 @@ function setup(t, available = true, initial = []) {
   replace(globalThis, 'setInterval', fn => { tick = fn; return 1 })
   replace(globalThis, 'clearInterval', () => { tick = undefined })
   replace(bridge, 'available', available)
-  replace(bridge, 'send', msg => { messages.push(msg.type); return true })
+  replace(bridge, 'send', msg => { messages.push(msg.type); return sendOK })
   replace(bridge, 'subscribe', fn => { listener = fn; return () => { listener = undefined } })
-  const dispose = mountSpaceMouse({ el, canvas })
+  const dispose = mountSpaceMouse({ el, canvas, onEnabledChange: enabled => enabledChanges.push(enabled) })
   let disposed = false
   const cleanup = () => { if (!disposed) { disposed = true; dispose() } }
   t.after(() => { try { cleanup() } finally { restore.reverse().forEach(fn => fn()) } })
-  return { el, canvas, win, doc, saved, messages, dispose: cleanup, poll: () => tick?.(), reply: msg => listener?.(msg), active: () => Boolean(tick || listener) }
+  return { el, canvas, win, doc, saved, messages, enabledChanges, failSend: () => { sendOK = false }, dispose: cleanup, poll: () => tick?.(), reply: msg => listener?.(msg), active: () => Boolean(tick || listener) }
 }
 
 test('no host bridge leaves the viewport untouched', t => {
@@ -115,7 +116,7 @@ test('new settings take precedence over legacy settings without reinverting the 
   assert.equal(panel.children[9].value, '1.7')
 })
 
- test('missing optional hidapi leaves SpaceMouse off until explicit retry', t => {
+test('missing optional hidapi leaves SpaceMouse off until explicit retry', t => {
   const s = setup(t)
   const button = s.el.children[0]
   button.onclick()
@@ -128,4 +129,37 @@ test('new settings take precedence over legacy settings without reinverting the 
   button.onclick()
   s.poll()
   assert.equal(s.messages.at(-1), 'spacemouse_poll')
+})
+
+
+test('activation changes are opt-in and focus loss does not disable', t => {
+  const s = setup(t)
+  assert.deepEqual(s.enabledChanges, [])
+  s.el.children[0].onclick()
+  assert.deepEqual(s.enabledChanges, [true])
+  s.el.events.get('pointerleave')()
+  s.win.events.get('blur')()
+  assert.deepEqual(s.enabledChanges, [true])
+  s.el.children[0].onclick()
+  assert.deepEqual(s.enabledChanges, [true, false])
+})
+
+test('HID errors restore perspective and retry is explicit', t => {
+  const s = setup(t)
+  s.el.children[0].onclick()
+  s.poll()
+  s.reply({ type: 'spacemouse_sample', ok: false, error: 'disconnected' })
+  assert.deepEqual(s.enabledChanges, [true, false])
+  s.el.children[0].onclick()
+  s.reply({ type: 'spacemouse_sample', ok: false, error: "ModuleNotFoundError: No module named 'hid'" })
+  assert.deepEqual(s.enabledChanges, [true, false, true, false])
+})
+
+test('bridge failure restores perspective', t => {
+  const s = setup(t)
+  s.el.children[0].onclick()
+  s.failSend()
+  s.poll()
+  assert.deepEqual(s.enabledChanges, [true, false])
+  assert.equal(s.el.children[0].textContent, 'SpaceMouse: OFF (bridge error)')
 })
