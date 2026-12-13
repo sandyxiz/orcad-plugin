@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.30 — Editor select-all and button styling fixes (2026-12-13)
+
+- **Fixed Select All in the code editor on macOS.** Cmd+A now selects the whole document instead of only the lines currently rendered on screen. CodeMirror renders just the visible lines, the host app's native Select All chose only those, and desktop WebKit (unlike Chrome) did not widen the selection back to the full file; the editor now applies the same widening check CodeMirror uses.
+
+- **Fixed buttons losing their padding, rounded corners and font.** The global button reset in the stylesheet out-ranked the plain `.btn`, `.btn-sm` and `.pill` rules, so labels sat flush against square edges; those styles now live in `html:root` rules that win over the reset. The AI button and panel header also show their sparkles icon instead of a placeholder.
+
+- **Release publishing** now uploads through the plugin-specific Orca Cloud endpoint.
+
 ## 0.9.29 — OpenSCAD setup fixes and viewer tools (2026-11-22)
 
 - **Fixed renders with a release build of OpenSCAD.** `--enable=textmetrics` is now only passed to development snapshots; official releases (for example 2026.11-RC0) compile the `--enable` option out and every render aborted with `unrecognised option '--enable=textmetrics'`. Renders on the pinned snapshots are unchanged, and 2026.11+ builds no longer need the flag because `textmetrics()` is stable.

@@ -10,6 +10,13 @@
 #
 # Files must end in a supported target OS/arch suffix before .py/.whl, e.g.
 # orcad_any.py, orcad_win_x86_64.py, orcad_linux_x86_64.py.
+#
+# The API only accepts OIDC tokens from release-event runs of the connected
+# workflow: tokens from tag pushes and workflow_dispatch runs are rejected
+# with 401 (verified against the live endpoint). That is why
+# publish-orcacloud.yml triggers on release: [published] only, and why the
+# GitHub release must be created with user credentials, not GITHUB_TOKEN
+# (releases created by GITHUB_TOKEN do not trigger workflows at all).
 set -euo pipefail
 
 # The plugin-specific endpoint from Edit plugin > GitHub publishing. The generic
@@ -50,7 +57,9 @@ PY
 )"
 fi
 if [ -z "$tag" ]; then
-  tag="$(curl -sS "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/latest" |
+  auth_header=()
+  [ -n "${GH_TOKEN:-}" ] && auth_header=(-H "Authorization: Bearer $GH_TOKEN")
+  tag="$(curl -sS "${auth_header[@]}" "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/latest" |
     python3 -c 'import json,sys; print(json.load(sys.stdin).get("tag_name") or "")')"
   if [ -z "$tag" ]; then
     echo "::error title=Orca Cloud::cannot tell which version to publish: no tag, no release event and no published release"
@@ -100,7 +109,9 @@ oidc_token="$(printf '%s' "$oidc_response" | python3 -c 'import json,sys; print(
   exit 1
 }
 
-args=(-F "metadata=$metadata")
+# --form-string, not -F: -F splits the value at ';' (form parameters), which
+# truncated the metadata JSON at the first semicolon in the changelog.
+args=(--form-string "metadata=$metadata")
 for file in "${files[@]}"; do
   args+=(-F "files=@$file")
 done

@@ -1,8 +1,10 @@
 # Releasing OrcaCAD
 
 A release is one commit on `main` that passes every check, plus a `v*` tag.
-Pushing the tag makes GitHub Actions verify the tag on Linux, Windows and macOS
-and then publish the GitHub release with the bundled `orcad.py` attached.
+Pushing the tag makes GitHub Actions verify the tag on Linux, Windows and
+macOS. Creating the GitHub release afterwards (with user credentials, see
+step 3) publishes the bundled `orcad.py` to GitHub and, via
+`publish-orcacloud.yml`, to Orca Cloud.
 
 ## 1. Prepare
 
@@ -57,9 +59,24 @@ git tag -a v0.9.4 -m "v0.9.4"
 git push origin v0.9.4
 ```
 
-The `release` job only runs for tags whose name starts with `v`, and only after
-the `verify` matrix passes. Watch it at
-<https://github.com/yazdannl/orcad-plugin/actions>.
+Wait for the tag's `verify` matrix to pass at
+<https://github.com/yazdannl/orcad-plugin/actions>, then create the GitHub
+release with your own credentials (the `gh` CLI is signed in as you):
+
+```sh
+python3 packaging/release_notes.py v0.9.4 > notes.md
+cp orcad.py orcad_any.py
+gh release create v0.9.4 --title "orcad v0.9.4" --notes-file notes.md orcad.py orcad_any.py
+```
+
+Creating the release triggers `publish-orcacloud.yml` on the `release` event,
+which uploads `orcad_any.py` to Orca Cloud. The release must NOT be created
+by CI with the built-in `GITHUB_TOKEN`: GitHub does not start workflow runs
+for events created by that token, and the Orca Cloud API rejects OIDC tokens
+from tag-push and `workflow_dispatch` runs with 401 (verified live) - only
+release-event tokens are accepted. To retry a failed publish, re-run the
+failed release-event run in the Actions UI (or `gh run rerun <id>`); do not
+re-dispatch the workflow.
 
 ## 4. Check the release
 
@@ -80,15 +97,13 @@ token, so there is no secret in this repository.
 
 After that, tagging a release publishes both places:
 
-- `ci.yml`'s `release` job creates the GitHub release and then runs
-  `packaging/publish_orcacloud.sh`, which uploads `orcad_any.py` to the
+- `publish-orcacloud.yml` runs on `release: [published]` only. It checks out
+  `packaging/publish_orcacloud.sh` from the default branch (so script fixes
+  also apply to already-tagged releases) and uploads `orcad_any.py` to the
   plugin-specific release URL shown in Edit plugin → GitHub publishing
   (`https://api.orcaslicer.com/api/v1/plugin-publish/plugins/34116d80-1599-4b6c-a577-28d205457fcf/releases`).
   A reconnected repository has not published through the generic endpoint yet,
   so it must use this URL.
-- `publish-orcacloud.yml` does the same for a release published from the GitHub
-  UI. It cannot cover tag-push releases, because GitHub does not start workflow
-  runs for events created with the built-in `GITHUB_TOKEN`.
 
 The script refuses a tag that disagrees with the plugin's own `version`, and
 fails with a readable reason otherwise: HTTP 401 means the repository is not
