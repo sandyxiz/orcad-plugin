@@ -8,17 +8,19 @@ name: Publish to OrcaCloud
 # portal; the generic endpoint rejects a connection that has not published yet.
 #
 # The workflow name and the job permissions follow the published setup guide,
-# since the OIDC token carries this workflow's name. The tag trigger is what
-# normally runs this: releases created by ci.yml with the built-in GITHUB_TOKEN
-# do not trigger workflows, so a tag-push run is the automatic path. The release
-# trigger covers releases published from the GitHub UI, and workflow_dispatch
-# re-publishes the newest release after a failure without cutting a new tag.
+# since the OIDC token carries this workflow's name.
+#
+# This workflow triggers on release: [published] ONLY. The API rejects OIDC
+# tokens from tag-push and workflow_dispatch runs with 401 ("a valid token
+# from a connected release workflow is required" - verified live), so those
+# triggers can never publish. A consequence: the GitHub release must be
+# created with user credentials (gh CLI or the web UI), NOT by CI with the
+# built-in GITHUB_TOKEN - GITHUB_TOKEN-created releases do not trigger
+# workflows at all. See RELEASE.md for the release flow. To retry a failed
+# publish, re-run the failed release-event run; do not dispatch manually.
 on:
-  push:
-    tags: ["v*"]
   release:
     types: [published]
-  workflow_dispatch:
 
 permissions:
   id-token: write
@@ -35,7 +37,14 @@ jobs:
       PLUGIN_FILES: "orcad_any.py"
     steps:
       - uses: actions/checkout@v4
+      - name: Check out the publish script from the default branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: .ci-main
       - name: Stage the plugin under its cloud filename
         run: cp orcad.py orcad_any.py
       - name: Publish release to OrcaCloud
-        run: bash packaging/publish_orcacloud.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .ci-main/packaging/publish_orcacloud.sh
