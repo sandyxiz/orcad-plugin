@@ -1,14 +1,28 @@
 // Optional SpaceMouse navigation, ported from the hardware-tested 0.9.29 patch.
+// All viewport extras live behind one gear button (top-right): its panel
+// holds the projection switch, the SpaceMouse enable toggle and the
+// axis/sensitivity settings, so the viewport stays clean by default.
 import { bridge } from './bridge.js'
 
 export function mountSpaceMouse({ el, canvas, camera, controls, Vector3, request, reportCamera,
-  getNavigation = () => ({ camera, controls }), onEnabledChange = () => {} }) {
+  getNavigation = () => ({ camera, controls }), onEnabledChange = () => {},
+  getOrthographic = () => false, onProjectionChange = () => {} }) {
   if (!bridge.available) return () => {}
+  const smGear=document.createElement("button");smGear.type="button";smGear.textContent="⚙";smGear.title="Viewport and SpaceMouse settings";smGear.style.cssText="position:absolute;top:12px;right:12px;z-index:21;padding:6px 9px;background:#102b32;color:#9ff5e8;border:1px solid #289e96;border-radius:6px;cursor:pointer;font:14px sans-serif";el.appendChild(smGear);
+  const smPanel=document.createElement("div");smPanel.style.cssText="display:none;position:absolute;top:52px;right:12px;z-index:22;background:#152334;color:#e5edf5;border:1px solid #289e96;border-radius:8px;padding:12px;width:255px;font:13px sans-serif;box-shadow:0 6px 20px #0008";smPanel.style.display="none";el.appendChild(smPanel);
+  const smHead=document.createElement("strong");smHead.textContent="Viewport settings";smPanel.appendChild(smHead);
+  const projButton=document.createElement("button");
+  projButton.type="button";
+  projButton.style.cssText="margin-top:10px;width:100%;padding:7px 10px;background:#102b32;color:#9ff5e8;border:1px solid #289e96;border-radius:6px;cursor:pointer;font:12px sans-serif";
+  const updateProjectionButton=()=>{const ortho=Boolean(getOrthographic());projButton.textContent=ortho?"Orthographic":"Perspective";projButton.title=ortho?"Switch to perspective projection":"Switch to orthographic projection";projButton.setAttribute("aria-pressed",String(ortho));};
+  projButton.onclick=()=>{onProjectionChange(!getOrthographic());updateProjectionButton();};
+  updateProjectionButton();
+  smPanel.appendChild(projButton);
   const smButton=document.createElement("button");
   smButton.type="button"; smButton.textContent="SpaceMouse: OFF";
-  smButton.style.cssText="position:absolute;bottom:40px;left:12px;z-index:20;padding:7px 10px;background:#102b32;color:#9ff5e8;border:1px solid #289e96;border-radius:6px;cursor:pointer;font:12px sans-serif";
+  smButton.style.cssText="margin-top:8px;width:100%;padding:7px 10px;background:#102b32;color:#9ff5e8;border:1px solid #289e96;border-radius:6px;cursor:pointer;font:12px sans-serif";
   smButton.title="Enable SpaceMouse; keep the pointer inside the viewport";
-  el.appendChild(smButton);
+  smPanel.appendChild(smButton);
   const smDefaults={reverse:[false,false,false,false,false,false],speed:1};
   let smConfig={reverse:[...smDefaults.reverse],speed:1};
   const smConfigKey="orcad.spacemouse.config.v3";
@@ -22,10 +36,7 @@ export function mountSpaceMouse({ el, canvas, camera, controls, Vector3, request
       if(Number.isFinite(saved.speed))smConfig.speed=Math.max(.2,Math.min(3,saved.speed));
     }
   }catch{}
-  const smGear=document.createElement("button");smGear.type="button";smGear.textContent="⚙";smGear.title="SpaceMouse settings";smGear.style.cssText="position:absolute;bottom:40px;left:245px;z-index:21;padding:6px 10px;background:#102b32;color:#9ff5e8;border:1px solid #289e96;border-radius:6px;cursor:pointer;font:14px sans-serif";el.appendChild(smGear);
-  const smPanel=document.createElement("div");smPanel.style.cssText="display:none;position:absolute;bottom:80px;left:12px;z-index:22;background:#152334;color:#e5edf5;border:1px solid #289e96;border-radius:8px;padding:12px;width:255px;font:13px sans-serif;box-shadow:0 6px 20px #0008";el.appendChild(smPanel);
-  const smHead=document.createElement("strong");smHead.textContent="SpaceMouse settings";smPanel.appendChild(smHead);
-  const smNote=document.createElement("div");smNote.style.cssText="margin:8px 0;color:#aabed0";smNote.textContent="Reverse individual axes";smPanel.appendChild(smNote);
+  const smNote=document.createElement("div");smNote.style.cssText="margin:10px 0 8px;color:#aabed0";smNote.textContent="Reverse individual axes";smPanel.appendChild(smNote);
   const smNames=["Pan left/right","Zoom","Pan up/down","Tilt forward/backward","Roll","Rotate left/right"];
   const smChecks=[];const smSave=()=>{try{localStorage.setItem(smConfigKey,JSON.stringify(smConfig));smStatus.textContent="Settings saved"}catch{smStatus.textContent="Changes apply to this session only"}};
   smNames.forEach((name,index)=>{const label=document.createElement("label");label.style.cssText="display:flex;align-items:center;gap:8px;margin:9px 0;cursor:pointer";const cb=document.createElement("input");cb.type="checkbox";cb.checked=smConfig.reverse[index];cb.onchange=()=>{smConfig.reverse[index]=cb.checked;smSave()};smChecks.push(cb);label.append(cb,document.createTextNode(name));smPanel.appendChild(label)});
@@ -33,7 +44,15 @@ export function mountSpaceMouse({ el, canvas, camera, controls, Vector3, request
   const smReset=document.createElement("button");smReset.type="button";smReset.textContent="Reset";smReset.style.cssText="margin-top:8px;padding:5px 10px;cursor:pointer";smPanel.appendChild(smReset);const smStatus=document.createElement("div");smStatus.style.cssText="margin-top:8px;color:#aabed0;font-size:11px";smPanel.appendChild(smStatus);smReset.onclick=()=>{smConfig={reverse:[...smDefaults.reverse],speed:1};smChecks.forEach((cb,index)=>cb.checked=smDefaults.reverse[index]);smSpeed.value="1";smSpeedText();smSave()};smGear.onclick=()=>{smPanel.style.display=smPanel.style.display==="none"?"block":"none"};
 
   let smEnabled=false,smHover=false,smPending=false,smSent=0,smLast=0,smMotion=0;
-  const setEnabled = enabled => { if (smEnabled !== enabled) { smEnabled = enabled; onEnabledChange(enabled) } };
+  const setEnabled = enabled => {
+    if (smEnabled === enabled) return;
+    smEnabled = enabled;
+    // Disabling SpaceMouse (toggle, HID error or bridge failure) restores
+    // the default perspective projection.
+    if (!enabled && getOrthographic()) onProjectionChange(false);
+    updateProjectionButton();
+    onEnabledChange(enabled);
+  };
   const smStop=()=>{smPending=false;smLast=0;smMotion=0;bridge.send({type:"spacemouse_stop"})};
   const smEnter=()=>{smHover=true};
   const smLeave=()=>{smHover=false;if(smEnabled)smStop()};

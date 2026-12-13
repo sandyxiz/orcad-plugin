@@ -2,7 +2,6 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 're
 import { viewportRuntime } from '../viewport.js'
 import { mm } from '../format.js'
 import { mountSpaceMouse } from '../spacemouse.js'
-import { mountProjectionChoice } from '../projection-choice.js'
 import { ORTHO_HALF_HEIGHT, zoomForDistance, distanceForZoom, projectionCamera } from '../viewport-camera.js'
 
 const VIEWS = {
@@ -359,9 +358,9 @@ function mount({ THREE, OrbitControls }, el, { setNote, setMeasure, onCamera }) 
   buildPlate()
   setView('iso')
   controls.addEventListener('end', reportCamera)
-  const projection = mountProjectionChoice(el, switchProjection)
   const disposeSpaceMouse = mountSpaceMouse({ el, canvas, Vector3,
-    getNavigation: () => ({ camera, controls }), onEnabledChange: projection.onSpaceMouseEnabledChange,
+    getNavigation: () => ({ camera, controls }),
+    getOrthographic: () => Boolean(camera.isOrthographicCamera), onProjectionChange: switchProjection,
     request: () => { spaceMousePose = true; request() }, reportCamera })
 
   return {
@@ -382,7 +381,6 @@ function mount({ THREE, OrbitControls }, el, { setNote, setMeasure, onCamera }) 
     },
     dispose() {
       disposeSpaceMouse()
-      projection.dispose()
       observer.disconnect()
       themeObserver.disconnect()
       canvas.removeEventListener('webglcontextlost', lost)

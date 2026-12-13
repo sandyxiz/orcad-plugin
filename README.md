@@ -50,7 +50,7 @@ The Code tab shows the OpenSCAD editor, its render controls and the same live pr
   wireframe, edge and build-plate toggles. It falls back to a software renderer
   when the webview has no WebGL. The camera button saves a PNG to the exports
   folder, the ruler measures between two points on the model, and each model
-  remembers its viewing angle and zoom. The viewport defaults to perspective projection, preserving the original behaviour. The Perspective/Orthographic button explicitly switches projection, independently of SpaceMouse support.
+  remembers its viewing angle and zoom. The viewport defaults to perspective projection, preserving the original behaviour. The gear menu (top right of the viewport) switches projection explicitly, independently of SpaceMouse support.
 - **SpaceMouse (optional):** simultaneous six-axis navigation with adjustable
   sensitivity and individual axis inversion. Disabled by default; see
   [optional SpaceMouse setup](#optional-spacemouse-setup-windows).
@@ -288,9 +288,11 @@ navigation. If the optional module is missing, the button displays
 available.
 
 Both perspective and orthographic projection can be selected with or without
-SpaceMouse. Perspective is the default. Disabling SpaceMouse, including after
-an HID or bridge error, restores perspective projection automatically.
-The projection selector remains available without hidapi.
+SpaceMouse, from the gear menu at the top right of the viewport (the same
+menu holds the SpaceMouse toggle and its axis/sensitivity settings).
+Perspective is the default. Disabling SpaceMouse, including after an HID or
+bridge error, restores perspective projection automatically. The projection
+selector remains available without hidapi.
 
 The installation procedure and navigation were tested on Windows x86-64 with
 OrcaSlicer 2.5.3, embedded Python 3.12.13, uv 0.13.7, hidapi 0.15.0, SpaceMouse
